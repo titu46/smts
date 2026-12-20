@@ -1,0 +1,172 @@
+// SMTS (Stolen Mobile Tracking System) Prisma Schema
+// Default provider is SQLite for zero-setup execution.
+// To switch to PostgreSQL:
+// 1. Change provider = "postgresql"
+// 2. Set DATABASE_URL in .env to postgres://user:password@host:5432/smts_db
+// 3. Run: npx prisma db push (or migrate)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  String       @id @default(uuid())
+  username            String       @unique
+  passwordHash        String
+  fullName            String
+  role                String       // SUPER_ADMIN | POLICE_OFFICER | SHOP_OWNER | SHOP_EMPLOYEE
+  shopId              String?
+  shop                Shop?        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  isActive            Boolean      @default(true)
+  mustChangePassword  Boolean      @default(false)
+  failedLoginAttempts Int          @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  enteredTransactions Transaction[]
+  stolenReports       StolenReport[]
+  assignedAlerts      Alert[]
+  auditLogs           AuditLog[]
+
+  @@index([role])
+  @@index([shopId])
+}
+
+model Shop {
+  id                 String        @id @default(uuid())
+  shopCode           String        @unique // e.g. SHP-0001
+  shopName           String
+  ownerName          String
+  ownerCnicEncrypted String
+  phone              String
+  city               String
+  area               String
+  address            String
+  licenseNo          String
+  status             String        @default("ACTIVE") // ACTIVE | SUSPENDED | BLOCKED
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  users              User[]
+  transactions       Transaction[]
+  alerts             Alert[]
+
+  @@index([city])
+  @@index([status])
+  @@index([shopCode])
+}
+
+model Device {
+  id           String        @id @default(uuid())
+  imei1        String        @unique
+  imei2        String?
+  brand        String
+  model        String
+  color        String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  transactions Transaction[]
+
+  @@index([imei1])
+  @@index([imei2])
+}
+
+model Transaction {
+  id                  String    @id @default(uuid())
+  deviceId            String
+  device              Device    @relation(fields: [deviceId], references: [id])
+  shopId              String
+  shop                Shop      @relation(fields: [shopId], references: [id])
+  enteredByUserId     String
+  enteredBy           User      @relation(fields: [enteredByUserId], references: [id])
+  type                String    // BUY_FROM_PERSON | SELL_TO_PERSON | NEW_STOCK | REPAIR_RECEIVED
+  personName          String
+  personCnicEncrypted String
+  personCnicHash      String    // for fast searching (SHA-256 + pepper)
+  personPhone         String
+  price               Float?
+  notes               String?
+  createdAt           DateTime  @default(now())
+
+  alerts              Alert[]
+
+  @@index([personCnicHash])
+  @@index([personPhone])
+  @@index([shopId])
+  @@index([createdAt])
+}
+
+model StolenReport {
+  id                 String    @id @default(uuid())
+  imei1              String
+  imei2              String?
+  brand              String
+  model              String
+  ownerName          String
+  ownerPhone         String
+  ownerCnicEncrypted String?
+  firNumber          String    @unique
+  policeStation      String
+  city               String
+  dateStolen         DateTime
+  status             String    @default("ACTIVE") // ACTIVE | RECOVERED | CLOSED
+  reportedByUserId   String
+  reportedBy         User      @relation(fields: [reportedByUserId], references: [id])
+  createdAt          DateTime  @default(now())
+  recoveredAt        DateTime?
+
+  alerts             Alert[]
+
+  @@index([imei1])
+  @@index([imei2])
+  @@index([firNumber])
+  @@index([status])
+}
+
+model Alert {
+  id               String        @id @default(uuid())
+  stolenReportId   String?
+  stolenReport     StolenReport? @relation(fields: [stolenReportId], references: [id])
+  transactionId    String?
+  transaction      Transaction?  @relation(fields: [transactionId], references: [id])
+  shopId           String
+  shop             Shop          @relation(fields: [shopId], references: [id])
+  severity         String        @default("HIGH") // HIGH | SUSPICIOUS | MEDIUM | LOW
+  status           String        @default("NEW") // NEW | SEEN | INVESTIGATING | RECOVERED | FALSE_ALARM
+  assignedToUserId String?
+  assignedTo       User?         @relation(fields: [assignedToUserId], references: [id])
+  policeNotes      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([status])
+  @@index([severity])
+  @@index([shopId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  role      String?
+  action    String   // e.g. LOGIN, LOGOUT, CREATE_ENTRY, STOLEN_REPORT, DECRYPT_CNIC, etc.
+  entity    String   // USER, SHOP, TRANSACTION, STOLEN_REPORT, ALERT
+  entityId  String?
+  ipAddress String?
+  userAgent String?
+  details   String?  // JSON string
+  createdAt DateTime @default(now())
+
+  @@index([action])
+  @@index([userId])
+  @@index([createdAt])
+}
