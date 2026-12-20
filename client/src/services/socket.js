@@ -4,7 +4,8 @@ let socketInstance = null;
 
 export function getSocket() {
   if (!socketInstance) {
-    socketInstance = io(window.location.origin, {
+    const socketUrl = import.meta.env.VITE_API_URL || window.location.origin;
+    socketInstance = io(socketUrl, {
       path: '/socket.io',
       withCredentials: true,
       autoConnect: true,
